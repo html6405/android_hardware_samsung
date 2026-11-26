@@ -8,6 +8,7 @@ soong_config_module_type {
     variables: ["samsung_libril_modem_type"],
     bool_variables: [
         "build_libril",
+        "use_qcom_legacy_libril",
         "multi_sim",
         "needs_video_call_field",
         "needs_roaming_protocol_field",
@@ -53,6 +54,9 @@ samsung_libril_cc_defaults {
     soong_config_variables: {
         build_libril: {
             enabled: true,
+        },
+        use_qcom_legacy_libril: {
+            enabled: false,
         },
         multi_sim: {
             cflags: [
