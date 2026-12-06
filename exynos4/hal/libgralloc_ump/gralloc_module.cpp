@@ -451,6 +451,13 @@ sd
             ALOGE("%s Failed to create UMP handle", __func__);
         }
 
+        // The imported reference is either invalid or was released above.
+        // Do not fall through to the generic GraphicBuffer cleanup.
+        hnd->ump_mem_handle = (int)UMP_INVALID_MEMORY_HANDLE;
+        hnd->base = 0;
+        pthread_mutex_unlock(&s_map_lock);
+        return retval;
+
     } else if (hnd->flags & private_handle_t::PRIV_FLAGS_USES_PMEM) {
         ALOGE("%s PRIV_FLAGS_USES_PMEM mapping: base:%08x", __func__, hnd->base);
         pthread_mutex_unlock(&s_map_lock);
