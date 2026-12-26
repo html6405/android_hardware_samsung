@@ -39,79 +39,39 @@
 static int wifi_change_nvram_calibration(const char *nvram_file,
                                          const char *type)
 {
-    int len;
-    int fd = -1;
-    int ret = 0;
+    char module_path[1024];
     struct stat sb;
-    char nvram_str[1024] = { 0 };
+    const char *path = nvram_file;
 
     if (nvram_file == NULL || type == NULL) {
-        ret = -1;
-        goto out;
+        return -1;
     }
 
-    ret = stat(nvram_file, &sb);
-    if (ret != 0) {
-        ALOGE("Failed to check for NVRAM calibration file '%s' - error: %s",
-              nvram_file,
-              strerror(errno));
-        ret = -1;
-        goto out;
+    int length = snprintf(module_path, sizeof(module_path), "%s_%s", nvram_file, type);
+    if (length >= 0 && (size_t)length < sizeof(module_path) && stat(module_path, &sb) == 0) {
+        path = module_path;
+    } else if (stat(nvram_file, &sb) != 0) {
+        ALOGE("No NVRAM calibration file for %s: %s", type, strerror(errno));
+        return -1;
     }
 
-    ALOGD("Using NVRAM calibration file: %s\n", nvram_file);
-
-    fd = TEMP_FAILURE_RETRY(open(WIFI_DRIVER_NVRAM_PATH_PARAM, O_WRONLY));
+    int fd = TEMP_FAILURE_RETRY(open(WIFI_DRIVER_NVRAM_PATH_PARAM, O_WRONLY));
     if (fd < 0) {
-        ALOGE("Failed to open wifi nvram config path %s - error: %s",
-              WIFI_DRIVER_NVRAM_PATH_PARAM, strerror(errno));
-        ret = -1;
-        goto out;
+        ALOGE("Cannot open %s: %s", WIFI_DRIVER_NVRAM_PATH_PARAM, strerror(errno));
+        return -1;
     }
 
-    len = strlen(nvram_file) + 1;
-    if (TEMP_FAILURE_RETRY(write(fd, nvram_file, len)) != len) {
-        ALOGE("Failed to write to wifi config path %s - error: %s",
-              WIFI_DRIVER_NVRAM_PATH_PARAM, strerror(errno));
-        ret = -1;
-        goto out;
-    }
-
-    snprintf(nvram_str, sizeof(nvram_str), "%s_%s",
-             nvram_file, type);
-
-    ALOGD("Changing NVRAM calibration file for %s chipset\n", type);
-
-    ret = stat(nvram_str, &sb);
-    if (ret != 0) {
-        ALOGW("NVRAM calibration file '%s' doesn't exist", nvram_str);
-        /*
-         * We were able to write the default calibration file. So
-         * continue here without returning an error.
-         */
-        ret = 0;
-        goto out;
-    }
-
-    len = strlen(nvram_str) + 1;
-    if (TEMP_FAILURE_RETRY(write(fd, nvram_str, len)) != len) {
-        ALOGW("Failed to write to wifi config path %s - error: %s",
-              WIFI_DRIVER_NVRAM_PATH_PARAM, strerror(errno));
-        /*
-         * We were able to write the default calibration file. So
-         * continue here without returning an error.
-         */
-        ret = 0;
-        goto out;
-    }
-
-    ALOGD("NVRAM calibration file set to '%s'\n", nvram_str);
-
-out:
-    if (fd != -1) {
+    size_t size = strlen(path) + 1;
+    ssize_t written = TEMP_FAILURE_RETRY(write(fd, path, size));
+    if (written != (ssize_t)size) {
+        ALOGE("Cannot set NVRAM calibration file to %s: %s", path, strerror(errno));
         close(fd);
+        return -1;
     }
-    return ret;
+
+    close(fd);
+    ALOGI("NVRAM calibration file set to '%s' for %s", path, type);
+    return 0;
 }
 
 static int classify_macaddr_half(char const *macaddr_half)
@@ -162,6 +122,7 @@ int main() {
     /* get and compare mac addr */
     str = fgets(mac_addr_half, RANGE_ENTRY_LEN, file);
     fclose(file);
+    file = NULL;
     if (str == 0) {
         fprintf(stderr, "fgets() from file %s failed\n", MACADDR_PATH);
         ALOGE("Can't read from %s\n", MACADDR_PATH);
@@ -178,7 +139,7 @@ int main() {
         goto out;
     }
 
-    const char *nvram_file;
+    const char *nvram_file = WIFI_DRIVER_NVRAM_PATH;
     const char *type_str;
     struct passwd *pwd;
     int fd;
@@ -205,7 +166,12 @@ int main() {
             goto out;
     }
 
-    ALOGI("Settting wifi type to %s in %s\n", type_str, CID_PATH);
+    ALOGI("Setting wifi type to %s in %s\n", type_str, CID_PATH);
+
+    if (nvram_file != NULL && wifi_change_nvram_calibration(nvram_file, type_str) != 0) {
+        ret = -1;
+        goto out;
+    }
 
     /* open cid file */
     cidfile = fopen(CID_PATH, "w");
@@ -220,7 +186,7 @@ int main() {
     }
 
     ret = fputs(type_str, cidfile);
-    if (ret != 0) {
+    if (ret == EOF) {
         ALOGE("Can't write to %s\n", CID_PATH);
         ret = -1;
         goto out;
@@ -253,15 +219,6 @@ int main() {
               CID_PATH, strerror(errno));
         ret = -1;
         goto out;
-    }
-
-    nvram_file = WIFI_DRIVER_NVRAM_PATH;
-    if (nvram_file != NULL) {
-        ret = wifi_change_nvram_calibration(nvram_file, type_str);
-        if (ret != 0) {
-            ret = -1;
-            goto out;
-        }
     }
 
 out:

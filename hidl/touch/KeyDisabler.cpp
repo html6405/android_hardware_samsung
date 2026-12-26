@@ -18,11 +18,19 @@
 
 #include "KeyDisabler.h"
 
+#if __has_include(<samsung_i9300_keypad.h>)
+#include <samsung_i9300_keypad.h>
+#endif
+
 namespace vendor {
 namespace lineage {
 namespace touch {
 namespace V1_0 {
 namespace samsung {
+
+#ifndef KEY_DISABLER_ENABLED_VALUE
+#define KEY_DISABLER_ENABLED_VALUE 0
+#endif
 
 bool KeyDisabler::isSupported() {
     std::ofstream file(KEY_DISABLER_NODE);
@@ -41,12 +49,12 @@ Return<bool> KeyDisabler::isEnabled() {
         file >> status;
     }
 
-    return file.good() && status == 0;
+    return file.good() && status == KEY_DISABLER_ENABLED_VALUE;
 }
 
 Return<bool> KeyDisabler::setEnabled(bool enabled) {
     std::ofstream file(KEY_DISABLER_NODE);
-    file << (enabled ? "0" : "1");
+    file << (enabled ? KEY_DISABLER_ENABLED_VALUE : 1 - KEY_DISABLER_ENABLED_VALUE);
     return true;
 }
 
